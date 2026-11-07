@@ -8,7 +8,9 @@ which is only there for real senders that don't expose that), pairs as a
 Lounge remote, and sends setPlaylist.
 
 Usage:
-    python3 cast_test_harness.py <http-port> [video_id] [host] [--controls] [--watch SECONDS]
+    python3 cast_test_harness.py <http-port> [video_id] <host> [--controls] [--watch SECONDS]
+
+<host> is the receiver's LAN address (required: pass it as the third argument, or set LOCALAIR_HOST).
 
 --controls: after setPlaylist, send pause, play, seekTo(60), setVolume(15), next and stopVideo,
 a few seconds apart, to exercise the relay to the YouTube app's session.
@@ -30,6 +32,7 @@ box — see ticket #1019), this only proves the DIAL-launch + Lounge-pairing
 """
 import json
 import re
+import os
 import sys
 import threading
 import time
@@ -40,7 +43,6 @@ import requests
 
 API_BASE = "https://www.youtube.com/api/lounge"
 DEFAULT_VIDEO_ID = "dQw4w9WgXcQ"
-DEFAULT_HOST = "192.168.1.16"
 
 
 def dial_launch(host: str, http_port: int) -> None:
@@ -106,7 +108,9 @@ def main():
     args = [a for a in argv if a != "--controls"]
     http_port = int(args[0])
     video_id = args[1] if len(args) > 1 else DEFAULT_VIDEO_ID
-    host = args[2] if len(args) > 2 else DEFAULT_HOST
+    host = args[2] if len(args) > 2 else os.environ.get("LOCALAIR_HOST")
+    if not host:
+        sys.exit("cast_test_harness: give the receiver's address as the 3rd argument or LOCALAIR_HOST")
 
     dial_launch(host, http_port)
     screen_id = get_screen_id_from_status(host, http_port)
