@@ -124,6 +124,11 @@ class DialCastService : Service() {
             if (startSeconds != null && startSeconds > 0) append("&t=${startSeconds.toInt()}")
         }
         Log.i(TAG, "handing off to YouTube app: $url")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !android.provider.Settings.canDrawOverlays(this)) {
+            // Android blocks this launch from the background (#1404); say why rather than fail silently.
+            Log.w(TAG, "may be blocked: Android ${Build.VERSION.RELEASE} needs " +
+                "`adb shell appops set $packageName SYSTEM_ALERT_WINDOW allow` to open YouTube from the background")
+        }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             setPackage("com.google.android.youtube.tv")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

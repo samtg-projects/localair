@@ -104,10 +104,11 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback {
             startService(dialIntent)
         }
 
-        registerReceiver(framesReceiver, IntentFilter().apply {
+        // Android 14 throws unless a runtime receiver says whether it is exported (#1404). These are our own broadcasts.
+        androidx.core.content.ContextCompat.registerReceiver(this, framesReceiver, IntentFilter().apply {
             addAction(AirPlayService.ACTION_FRAMES_CHANGED)
             addAction(AirPlayService.ACTION_VIDEO_SIZE)
-        })
+        }, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {

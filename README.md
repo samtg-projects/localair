@@ -62,7 +62,7 @@ pause, play, seek, stop), boot start, and AirPlay advertising after a reboot.
 2. Install the APK from the
    [latest release](https://github.com/samtg-projects/localair/releases/latest):
    ```sh
-   adb install -r localair-1.1.1.apk
+   adb install -r localair-1.1.2.apk
    ```
 3. Allow localair to control the YouTube app's playback. Android TV has no
    settings screen for this, so grant it once over adb:
@@ -72,6 +72,13 @@ pause, play, seek, stop), boot start, and AirPlay advertising after a reboot.
    ```
    Without the grant, casting still starts videos. Pause, seek and stop
    from the phone just don't reach the TV.
+
+   **Android 10 or newer:** also let localair open YouTube from the
+   background. Without this the cast is received but the video never
+   starts (Android 9 and older don't need it):
+   ```sh
+   adb shell appops set com.localair.airplay SYSTEM_ALERT_WINDOW allow
+   ```
 4. Open localair once. Android keeps a newly installed app stopped until it has been opened, so the boot start only works after that. From then on it starts by itself whenever the TV starts.
 
 On a phone, open YouTube, tap the cast icon and pick **Projector**. For
