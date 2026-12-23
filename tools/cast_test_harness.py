@@ -148,15 +148,16 @@ def main():
     }
     watcher = watch_status(params, watch) if watch else None
 
-    cmd_body = {"count": 1, "ofs": 1, "req0__sc": "setPlaylist", "req0_videoId": video_id}
+    # A remote's first command is ofs 0: YouTube now drops a first command sent at ofs 1 (#1399).
+    cmd_body = {"count": 1, "ofs": 0, "req0__sc": "setPlaylist", "req0_videoId": video_id}
     r = requests.post(f"{API_BASE}/bc/bind", data=cmd_body, params=params)
     print(f"setPlaylist({video_id}) -> {r.status_code} {r.text[:100]}")
 
     if controls:
         steps = [("pause", {}), ("play", {}), ("seekTo", {"newTime": "60"}),
                  ("setVolume", {"volume": "15"}), ("next", {}), ("stopVideo", {})]
-        time.sleep(12)  # let the YouTube app start playing before the first command
-        for ofs, (command, extra) in enumerate(steps, start=2):
+        time.sleep(20)  # a cold YouTube TV app takes ~14 s to create its media session (#1399)
+        for ofs, (command, extra) in enumerate(steps, start=1):
             params["RID"] = ofs + 1
             body = {"count": 1, "ofs": ofs, "req0__sc": command}
             body.update({f"req0_{k}": v for k, v in extra.items()})
