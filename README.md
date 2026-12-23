@@ -60,7 +60,7 @@ pause, play, seek, stop), boot start, and AirPlay advertising after a reboot.
 1. Turn on **Developer options → USB debugging** (or network debugging) on
    the TV and connect: `adb connect <tv-ip>:5555`.
 2. Install the APK from the
-   [latest release](https://github.com/phoria-sam-tg/localair/releases/latest):
+   [latest release](https://github.com/samtg-projects/localair/releases/latest):
    ```sh
    adb install -r localair-1.1.1.apk
    ```
