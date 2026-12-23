@@ -31,7 +31,7 @@ No ads, no telemetry, no account.
 | YouTube: discovery (DIAL/SSDP) and launch | ✅ |
 | YouTube: play a video, at a start time | ✅ hands off to the YouTube TV app |
 | YouTube: pause / play / seek / stop from the phone | ✅ relayed to the YouTube app's media session (needs the one-time grant below) |
-| YouTube: now-playing status shown back on the phone | ❌ not yet |
+| YouTube: now-playing status shown back on the phone | ✅ cast bar follows play, pause and position (needs the same grant) |
 | Start at boot | ✅ |
 | Tested hardware | Xiaomi Mi Laser projector MiProjL1 (Android 9, armv7) |
 
@@ -62,7 +62,7 @@ pause, play, seek, stop), boot start, and AirPlay advertising after a reboot.
 2. Install the APK from the
    [latest release](https://github.com/phoria-sam-tg/localair/releases/latest):
    ```sh
-   adb install -r localair-1.0.0.apk
+   adb install -r localair-1.1.1.apk
    ```
 3. Allow localair to control the YouTube app's playback. Android TV has no
    settings screen for this, so grant it once over adb:

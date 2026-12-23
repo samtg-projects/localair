@@ -27,6 +27,15 @@ import kotlin.concurrent.thread
  * carrying "nowPlaying" / "onStateChange" (reportPlayback), so the sender's
  * cast bar follows position and play/pause. The state itself is read from
  * the YouTube TV app's media session (YouTubeAppControl.watch).
+ *
+ * Screen id secret (Dec 2026, ticket #1399): YouTube now refuses every
+ * LOUNGE_SCREEN bind without one — 403 "Invalid or missing screen id
+ * secret." for a new screen, 404 for a screen made the old way. The secret
+ * comes from generate_screen_id?enable_screen_id_secret_generation=true
+ * (JSON {screenId, screenIdSecret}) and goes on every bind and on
+ * register_pairing_code, with enforce_screen_id_secret_validation=true.
+ * A bind the server rejects (4xx) drops the screen and makes a fresh one,
+ * and the lounge token is refreshed when YouTube says it is due.
  */
 class LoungeClient(
     private val deviceName: String,
@@ -36,8 +45,10 @@ class LoungeClient(
     private val currentPlayback: () -> Playback? = { null },
 ) {
     private val deviceId = UUID.randomUUID().toString()
-    private var screenId: String? = null
-    private var loungeToken: String? = null
+    @Volatile private var screenId: String? = null
+    @Volatile private var screenSecret: String? = null
+    @Volatile private var loungeToken: String? = null
+    @Volatile private var tokenRefreshAt: Long = 0L
     @Volatile private var sid: String? = null
     @Volatile private var gsession: String? = null
     private var lastEventId: Int = 0
@@ -51,28 +62,65 @@ class LoungeClient(
     fun screenIdOrNull(): String? = screenId
 
     /** Registers our own screen_id (for a sender that reads it straight off the DIAL status XML, bypassing pairing codes) and gets us a token — call once at startup, independent of any particular cast attempt. */
+    @Synchronized
     fun ensureScreen(): String {
-        screenId?.let { return it }
-        val id = get("$API_BASE/pairing/generate_screen_id").trim()
+        screenId?.let { id ->
+            if (System.currentTimeMillis() >= tokenRefreshAt) refreshToken(id)
+            return id
+        }
+        val raw = get("$API_BASE/pairing/generate_screen_id?enable_screen_id_secret_generation=true").trim()
+        val (id, secret) = parseScreenId(raw)
         screenId = id
-        loungeToken = fetchLoungeToken(id)
-        Log.i(TAG, "screen ready: $id")
+        screenSecret = secret
+        refreshToken(id)
+        Log.i(TAG, "screen ready: $id (secret ${if (secret != null) "yes" else "none"})")
         return id
     }
+
+    /** Forgets the screen after YouTube rejected it; the next ensureScreen() makes a new one. */
+    @Synchronized
+    private fun dropScreen(reason: String) {
+        Log.w(TAG, "dropping screen $screenId: $reason")
+        screenId = null; screenSecret = null; loungeToken = null; tokenRefreshAt = 0L
+        sid = null; gsession = null
+    }
+
+    private fun refreshToken(id: String) {
+        val screen = fetchLoungeToken(id)
+        loungeToken = screen.getString("loungeToken")
+        val interval = screen.optLong("refreshIntervalInMillis", screen.optLong("refreshIntervalMs", DEFAULT_TOKEN_REFRESH_MS))
+        tokenRefreshAt = System.currentTimeMillis() + interval.coerceIn(60_000L, DEFAULT_TOKEN_REFRESH_MS)
+    }
+
+    /** The new reply is JSON; a plain quoted id (the old reply) still works, without a secret. */
+    private fun parseScreenId(raw: String): Pair<String, String?> =
+        if (raw.startsWith("{")) {
+            val o = JSONObject(raw)
+            o.getString("screenId") to o.optString("screenIdSecret").ifEmpty { null }
+        } else raw.trim('"') to null
+
+    /** Query-string suffix that proves we own the screen; empty for a screen without a secret. */
+    private fun secretParams(): String = screenSecret?.let {
+        "&screenIdSecret=${URLEncoder.encode(it, "UTF-8")}&enforce_screen_id_secret_validation=true"
+    } ?: ""
 
     /** Links a DIAL launch's pairingCode to our screen_id, so the real YouTube app (which only knows the code, not our screen_id) can find us via pairing/get_screen. */
     fun registerPairingCode(pairingCode: String) {
         val id = ensureScreen()
-        post(
-            "$API_BASE/pairing/register_pairing_code", mapOf(
-                "access_type" to "permanent",
-                "app" to "lb-v4",
-                "screen_id" to id,
-                "screen_name" to deviceName,
-                "pairing_code" to pairingCode,
-                "device_id" to deviceId,
-            )
+        val form = linkedMapOf(
+            "access_type" to "permanent",
+            "app" to "lb-v4",
+            "screen_id" to id,
+            "screen_name" to deviceName,
+            "pairing_code" to pairingCode,
+            "device_id" to deviceId,
         )
+        screenSecret?.let {
+            form["screenId"] = id
+            form["screenIdSecret"] = it
+            form["enforce_screen_id_secret_validation"] = "true"
+        }
+        post("$API_BASE/pairing/register_pairing_code", form)
         Log.i(TAG, "registered pairing code for screen $id")
         startIfNeeded()
     }
@@ -80,27 +128,37 @@ class LoungeClient(
     fun startIfNeeded() {
         if (running) return
         running = true
-        thread(name = TAG, isDaemon = true) {
-            ensureScreen()
-            runLoop()
-        }
+        // runLoop() makes the screen itself and retries it: a failure here used to kill the thread for good.
+        thread(name = TAG, isDaemon = true) { runLoop() }
     }
 
     fun stop() {
         running = false
     }
 
+    private var failures = 0
+
     private fun runLoop() {
         while (running) {
             try {
+                ensureScreen()
                 if (!connect()) {
                     Thread.sleep(5000); continue
                 }
+                failures = 0
                 subscribeStream()
+            } catch (e: LoungeHttpException) {
+                failures++
+                Log.w(TAG, "lounge ${e.code} from ${e.path}: ${e.message}")
+                // The screen itself was refused (no/stale secret, revoked id, dead token): make a new one.
+                // A 4xx on the subscribe stream is only a stale SID; the next connect() replaces it.
+                if (e.code in 400..404 && e.path != SUBSCRIBE) dropScreen("HTTP ${e.code} on ${e.path}")
             } catch (e: Exception) {
-                Log.w(TAG, "lounge loop error, retrying", e)
+                failures++
+                Log.w(TAG, "lounge loop error, retrying: $e")
             }
-            Thread.sleep(2000)
+            // Back off when it keeps failing, so a dead network doesn't spin (and flood logcat).
+            Thread.sleep(if (failures <= 1) 2000L else minOf(60_000L, 2000L shl minOf(failures - 1, 5)))
         }
     }
 
@@ -120,7 +178,7 @@ class LoungeClient(
                 "loungeIdToken" to (loungeToken ?: return false),
             )
         )
-        val text = post("$API_BASE/bc/bind?RID=1&VER=8&CVER=1&auth_failure_option=send_error", body)
+        val text = post("$API_BASE/bc/bind?RID=1&VER=8&CVER=1&auth_failure_option=send_error${secretParams()}", body)
         synchronized(sendLock) { rid = 1; commandOffset = 1 }
         processChunks(text)
         return sid != null && gsession != null
@@ -133,6 +191,7 @@ class LoungeClient(
             connectTimeout = 15_000
             readTimeout = 65_000
         }
+        checkStatus(conn, SUBSCRIBE)
         conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
             readChunksStreaming(reader) { events -> processEventArray(events) }
         }
@@ -246,19 +305,30 @@ class LoungeClient(
         "app" to "youtube-desktop",
         "VER" to "8",
         "v" to "2",
-    ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+    ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" } + secretParams()
 
-    private fun fetchLoungeToken(screenId: String): String {
+    private fun fetchLoungeToken(screenId: String): JSONObject {
         val text = post("$API_BASE/pairing/get_lounge_token_batch", mapOf("screen_ids" to screenId))
-        val screen = JSONObject(text).getJSONArray("screens").getJSONObject(0)
-        return screen.getString("loungeToken")
+        return JSONObject(text).getJSONArray("screens").getJSONObject(0)
+    }
+
+    private fun checkStatus(conn: HttpURLConnection, what: String) {
+        val code = conn.responseCode
+        if (code >= 400) {
+            val msg = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                ?.let { Regex("<TITLE>(.*?)</TITLE>", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) ?: it.take(120) }
+            throw LoungeHttpException(code, what, msg ?: "")
+        }
     }
 
     private fun formEncode(params: Map<String, String>): String =
         params.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
 
     private fun get(urlString: String): String {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply { requestMethod = "GET" }
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 15_000; readTimeout = 20_000
+        }
+        checkStatus(conn, URL(urlString).path.substringAfterLast("/lounge/"))
         return conn.inputStream.bufferedReader().use { it.readText() }
     }
 
@@ -273,14 +343,21 @@ class LoungeClient(
             readTimeout = 20_000
         }
         conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        checkStatus(conn, URL(urlString).path.substringAfterLast("/lounge/"))
         return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 
     companion object {
         private const val TAG = "LoungeClient"
         private const val API_BASE = "https://www.youtube.com/api/lounge"
+        private const val SUBSCRIBE = "bc/bind subscribe"
+        private const val DEFAULT_TOKEN_REFRESH_MS = 13L * 24 * 3600 * 1000
     }
 }
+
+/** An HTTP error from the Lounge API, with the endpoint it came from. */
+class LoungeHttpException(val code: Int, val path: String, message: String) :
+    java.io.IOException("HTTP $code: $message")
 
 /** Transport commands a sender can send after playback has started. */
 sealed class LoungeControl {
