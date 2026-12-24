@@ -62,7 +62,7 @@ pause, play, seek, stop), boot start, and AirPlay advertising after a reboot.
 2. Install the APK from the
    [latest release](https://github.com/samtg-projects/localair/releases/latest):
    ```sh
-   adb install -r localair-1.1.2.apk
+   adb install -r localair-1.2.0.apk
    ```
 3. Allow localair to control the YouTube app's playback. Android TV has no
    settings screen for this, so grant it once over adb:
@@ -86,6 +86,33 @@ AirPlay, pick the TV's name in Control Centre → Screen Mirroring.
 
 If the TV's built-in receiver also appears (often as "Living Room TV" or
 similar), that's the broken one. Pick **Projector**.
+
+## The Splats tile
+
+localair 1.2.0 adds a second tile to the apps row, **Splats**. It opens a
+[splat-tv](https://github.com/samtg-projects/splat-tv) page in a
+full-screen WebView, so you can fly a gaussian splat with the remote. The
+TV doesn't render the splat: a GPU machine on the network renders it and
+streams the frames, and the remote's keys go back to it. The tile is
+needed because many TV browsers keep the d-pad for an on-screen pointer,
+so a web page in them never gets the arrow keys. In the tile it does.
+
+- **Pairing, once per TV:** mint a one-time link on the splat-tv host
+  (`node worker.mjs mint-link living-room-tile`) and open it in the tile:
+  ```sh
+  adb shell am start -n com.localair.airplay/.splat.SplatActivity -d 'http://<host>:8797/pair/<code>'
+  ```
+  The link signs the tile in for a year, and the tile remembers the
+  address. After that, the Splats tile in the apps row opens it directly.
+- **Remote:** in the list, the arrows pick a place and OK opens it. In a
+  scene there are three modes, and OK cycles walk → look → rise:
+  - walk: ◀ ▶ turn, ▲ ▼ forward and back;
+  - look: ▲ ▼ look up and down;
+  - rise: ▲ ▼ up and down, ◀ ▶ sideways.
+
+  Back returns to the list, and Back again leaves the tile.
+- Opening the tile also starts the cast receivers, like opening localair
+  itself.
 
 ## Architecture
 
