@@ -112,8 +112,12 @@ def main():
     if not host:
         sys.exit("cast_test_harness: give the receiver's address as the 3rd argument or LOCALAIR_HOST")
 
-    dial_launch(host, http_port)
-    screen_id = get_screen_id_from_status(host, http_port)
+    # LOCALAIR_SCREEN_ID: skip DIAL and pair straight to that screen (from the receiver's "screen ready: <id>" log
+    # line), for a receiver this machine can't reach over the LAN, e.g. an emulator on another host (#1399).
+    screen_id = os.environ.get("LOCALAIR_SCREEN_ID")
+    if not screen_id:
+        dial_launch(host, http_port)
+        screen_id = get_screen_id_from_status(host, http_port)
     print(f"screen_id={screen_id}")
 
     lounge_token = requests.post(
@@ -156,14 +160,15 @@ def main():
     if controls:
         steps = [("pause", {}), ("play", {}), ("seekTo", {"newTime": "60"}),
                  ("setVolume", {"volume": "15"}), ("next", {}), ("stopVideo", {})]
-        time.sleep(20)  # a cold YouTube TV app takes ~14 s to create its media session (#1399)
+        # a cold YouTube TV app takes ~14 s to create its media session on the projector, ~30 s in an emulator (#1399)
+        time.sleep(float(os.environ.get("LOCALAIR_CONTROLS_DELAY", "20")))
         for ofs, (command, extra) in enumerate(steps, start=1):
             params["RID"] = ofs + 1
             body = {"count": 1, "ofs": ofs, "req0__sc": command}
             body.update({f"req0_{k}": v for k, v in extra.items()})
             r = requests.post(f"{API_BASE}/bc/bind", data=body, params=params)
             print(f"{command}{extra or ''} -> {r.status_code}")
-            time.sleep(6)
+            time.sleep(float(os.environ.get("LOCALAIR_STEP_GAP", "6")))
 
     if watcher:
         watcher.join()
