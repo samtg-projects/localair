@@ -56,6 +56,13 @@ class SplatActivity : Activity() {
         web.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         load(intent)
+        startReceivers()
+    }
+
+    /** The cast receivers keep running whichever tile was opened, as MainActivity starts them (minSdk 28). */
+    private fun startReceivers() {
+        startForegroundService(Intent(this, com.localair.airplay.AirPlayService::class.java))
+        startForegroundService(Intent(this, com.localair.airplay.dial.DialCastService::class.java))
     }
 
     override fun onNewIntent(intent: Intent) {
