@@ -62,7 +62,7 @@ pause, play, seek, stop), boot start, and AirPlay advertising after a reboot.
 2. Install the APK from the
    [latest release](https://github.com/samtg-projects/localair/releases/latest):
    ```sh
-   adb install -r localair-1.2.0.apk
+   adb install -r localair-1.2.1.apk
    ```
 3. Allow localair to control the YouTube app's playback. Android TV has no
    settings screen for this, so grant it once over adb:
@@ -113,6 +113,10 @@ so a web page in them never gets the arrow keys. In the tile it does.
   Back returns to the list, and Back again leaves the tile.
 - Opening the tile also starts the cast receivers, like opening localair
   itself.
+- If the splat-tv host is away when the tile opens, the tile shows "Waiting
+  for the splat server…" and tries again every 15 s. If the WebView's
+  renderer is killed for memory, the tile starts the page again. A tile left
+  open all day comes back on its own.
 
 ## Architecture
 

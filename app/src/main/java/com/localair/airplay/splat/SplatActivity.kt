@@ -10,7 +10,11 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -29,6 +33,7 @@ import android.webkit.WebViewClient
 class SplatActivity : Activity() {
 
     private lateinit var web: WebView
+    private val retry = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +53,23 @@ class SplatActivity : Activity() {
                     val home = Uri.parse(homeUrl() ?: return false)
                     val u = request.url
                     return !(u.scheme == home.scheme && u.host == home.host && u.port == home.port)
+                }
+
+                // The page's host may be away (asleep, restarting): show a quiet line and try again by itself, so a
+                // tile left open all day comes back without anyone touching the TV.
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (!request.isForMainFrame) return
+                    Log.w(TAG, "page didn't load (${error.errorCode} ${error.description}); retrying in ${RETRY_MS / 1000} s")
+                    view.loadData(WAITING_HTML, "text/html", "utf-8")
+                    retry.removeCallbacksAndMessages(null)
+                    retry.postDelayed({ web.loadUrl(homeUrl() ?: DEFAULT_HOME) }, RETRY_MS)
+                }
+
+                // The renderer can be killed for memory on a 2 GB TV; start the page again rather than leave it blank.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    Log.w(TAG, "WebView renderer gone (crash=${detail.didCrash()}); reopening the tile")
+                    recreate()
+                    return true
                 }
             }
         }
@@ -100,6 +122,7 @@ class SplatActivity : Activity() {
     override fun onPause() { web.onPause(); super.onPause() }
 
     override fun onDestroy() {
+        retry.removeCallbacksAndMessages(null)
         // Closing the socket lets the worker give its GPU back after its idle time.
         web.destroy()
         super.onDestroy()
@@ -109,5 +132,8 @@ class SplatActivity : Activity() {
         private const val TAG = "localair.splat"
         private const val KEY_HOME = "home"
         private const val DEFAULT_HOME = "http://192.168.1.32:8797/"
+        private const val RETRY_MS = 15_000L
+        private const val WAITING_HTML = "<html><body style='background:#000;color:#9aa;font:28px sans-serif;" +
+            "display:flex;align-items:center;justify-content:center;height:100%;margin:0'>Waiting for the splat server…</body></html>"
     }
 }
