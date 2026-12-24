@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">localair</string>
     <string name="splats_name">Splats</string>
+    <string name="ambient_name">localair: splats, photos and the house</string>
 </resources>

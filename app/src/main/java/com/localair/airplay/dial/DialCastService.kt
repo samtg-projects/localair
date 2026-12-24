@@ -133,6 +133,14 @@ class DialCastService : Service() {
             setPackage("com.google.android.youtube.tv")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        // Wake first: a screensaver (localair's takeover or the stock one) would otherwise stay over the video.
+        runCatching {
+            @Suppress("DEPRECATION")
+            getSystemService(android.os.PowerManager::class.java).newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "localair:youtube"
+            ).acquire(3_000)
+        }
         runCatching { startActivity(intent) }
             .onFailure { Log.e(TAG, "YouTube app hand-off failed", it) }
     }

@@ -20,8 +20,8 @@ android {
         applicationId = "com.localair.airplay"
         minSdk = 28
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.2.1"
+        versionCode = 10
+        versionName = "1.3.0"
     }
 
     signingConfigs {

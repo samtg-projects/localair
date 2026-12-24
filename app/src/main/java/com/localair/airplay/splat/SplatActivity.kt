@@ -129,6 +129,10 @@ class SplatActivity : Activity() {
     }
 
     companion object {
+        /** The splat-tv page this TV was paired with (the takeover uses it too). */
+        fun homeUrl(ctx: android.content.Context): String =
+            ctx.getSharedPreferences("splat", MODE_PRIVATE).getString(KEY_HOME, null) ?: DEFAULT_HOME
+
         private const val TAG = "localair.splat"
         private const val KEY_HOME = "home"
         private const val DEFAULT_HOME = "http://192.168.1.32:8797/"

@@ -54,6 +54,18 @@
             </intent-filter>
         </activity>
 
+        <!-- The takeover (#1462): the projector's screensaver, showing the splat-tv ambient page. -->
+        <service
+            android:name=".ambient.AmbientDream"
+            android:exported="true"
+            android:label="@string/ambient_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".AirPlayService"
             android:exported="false"
