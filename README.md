@@ -90,7 +90,7 @@ similar), that's the broken one. Pick **Projector**.
 ## The Splats tile
 
 localair 1.2.0 adds a second tile to the apps row, **Splats**. It opens a
-[splat-tv](https://github.com/samtg-projects/splat-tv) page in a
+splat-tv page (splat-tv isn't published yet) in a
 full-screen WebView, so you can fly a gaussian splat with the remote. The
 TV doesn't render the splat: a GPU machine on the network renders it and
 streams the frames, and the remote's keys go back to it. The tile is
