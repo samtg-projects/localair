@@ -124,6 +124,10 @@ class DialCastService : Service() {
             if (startSeconds != null && startSeconds > 0) append("&t=${startSeconds.toInt()}")
         }
         Log.i(TAG, "handing off to YouTube app: $url")
+        CastLog.arrival(this, "youtube-cast", checkMs = 20_000) {
+            val p = appControl.snapshot()
+            if (p == null) "YouTube has no session" else "YouTube ${p.state.name.lowercase()} at ${p.positionSeconds.toInt()}s"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !android.provider.Settings.canDrawOverlays(this)) {
             // Android blocks this launch from the background (#1404); say why rather than fail silently.
             Log.w(TAG, "may be blocked: Android ${Build.VERSION.RELEASE} needs " +

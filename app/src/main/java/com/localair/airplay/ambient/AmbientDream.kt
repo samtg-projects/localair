@@ -41,6 +41,7 @@ class AmbientDream : DreamService() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onDreamingStarted() {
         super.onDreamingStarted()
+        showing = true
         val url = ambientUrl()
         Log.i(TAG, "takeover starting: $url")
         CookieManager.getInstance().setAcceptCookie(true)
@@ -71,9 +72,9 @@ class AmbientDream : DreamService() {
     }
 
     override fun onDreamingStopped() {
+        showing = false
         Log.i(TAG, "takeover stopping")
         retry.removeCallbacksAndMessages(null)
-        // closing the page closes its socket, so the splat worker gives its GPU back after its idle time
         web?.apply { stopLoading(); loadUrl("about:blank"); destroy() }
         web = null
         super.onDreamingStopped()
@@ -83,6 +84,9 @@ class AmbientDream : DreamService() {
 
     companion object {
         private const val TAG = "localair.ambient"
+        /** True while this screensaver is showing; CastLog reads it when a cast arrives. */
+        @Volatile var showing = false
+            private set
         private const val RETRY_MS = 15_000L
         private const val WAITING_HTML = "<html><body style='background:#000;margin:0'></body></html>"
     }

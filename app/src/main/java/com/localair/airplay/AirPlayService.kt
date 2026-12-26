@@ -102,7 +102,10 @@ class AirPlayService : Service() {
     /** Video (mirroring or a URL) has started or stopped. Only a start brings the activity forward. */
     private fun onFramesChanged(hasFrames: Boolean) {
         sendBroadcast(Intent(ACTION_FRAMES_CHANGED).putExtra("hasFrames", hasFrames))
-        if (hasFrames) bringActivityForward()
+        if (hasFrames) {
+            CastLog.arrival(this, "airplay") { if (MainActivity.visible) "picture on screen" else "picture NOT on screen" }
+            bringActivityForward()
+        }
     }
 
     /**
