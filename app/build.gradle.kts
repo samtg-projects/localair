@@ -77,4 +77,5 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")    // android.jar's org.json is stubbed on the JVM
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
