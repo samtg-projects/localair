@@ -35,6 +35,11 @@ android {
         }
     }
 
+    testOptions {
+        // JVM unit tests: android.util.Log and friends return defaults instead of throwing.
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildTypes {
         debug {
             // Lets a debug build install alongside a signed release instead
@@ -70,4 +75,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")    // android.jar's org.json is stubbed on the JVM
 }
