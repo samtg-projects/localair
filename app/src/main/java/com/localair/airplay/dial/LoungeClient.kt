@@ -43,6 +43,8 @@ class LoungeClient(
     private val onControl: (LoungeControl) -> Unit = {},
     /** Latest playback state, for a sender's getNowPlaying; null when nothing is playing. */
     private val currentPlayback: () -> Playback? = { null },
+    /** YouTube's Lounge API; a test points it at a fake server. */
+    private val apiBase: String = API_BASE,
 ) {
     private val deviceId = UUID.randomUUID().toString()
     @Volatile private var screenId: String? = null
@@ -68,7 +70,7 @@ class LoungeClient(
             if (System.currentTimeMillis() >= tokenRefreshAt) refreshToken(id)
             return id
         }
-        val raw = get("$API_BASE/pairing/generate_screen_id?enable_screen_id_secret_generation=true").trim()
+        val raw = get("$apiBase/pairing/generate_screen_id?enable_screen_id_secret_generation=true").trim()
         val (id, secret) = parseScreenId(raw)
         screenId = id
         screenSecret = secret
@@ -120,7 +122,7 @@ class LoungeClient(
             form["screenIdSecret"] = it
             form["enforce_screen_id_secret_validation"] = "true"
         }
-        post("$API_BASE/pairing/register_pairing_code", form)
+        post("$apiBase/pairing/register_pairing_code", form)
         Log.i(TAG, "registered pairing code for screen $id")
         startIfNeeded()
     }
@@ -137,32 +139,48 @@ class LoungeClient(
     }
 
     private var failures = 0
+    /** Binds in a row that came back without a session: YouTube can answer a refused token with a 200 (#1520). */
+    private var connectFailures = 0
 
     private fun runLoop() {
-        while (running) {
-            try {
-                ensureScreen()
-                if (!connect()) {
-                    Thread.sleep(5000); continue
-                }
-                failures = 0
-                subscribeStream()
-            } catch (e: LoungeHttpException) {
-                failures++
-                Log.w(TAG, "lounge ${e.code} from ${e.path}: ${e.message}")
-                // The screen itself was refused (no/stale secret, revoked id, dead token): make a new one.
-                // A 4xx on the subscribe stream is only a stale SID; the next connect() replaces it.
-                if (e.code in 400..404 && e.path != SUBSCRIBE) dropScreen("HTTP ${e.code} on ${e.path}")
-            } catch (e: Exception) {
-                failures++
-                Log.w(TAG, "lounge loop error, retrying: $e")
-            }
-            // Back off when it keeps failing, so a dead network doesn't spin (and flood logcat).
-            Thread.sleep(if (failures <= 1) 2000L else minOf(60_000L, 2000L shl minOf(failures - 1, 5)))
-        }
+        while (running) Thread.sleep(runOnce())
     }
 
+    /** One pass of the loop: make sure of a screen, bind, then hold the subscribe stream. Returns how long to wait. */
+    internal fun runOnce(): Long {
+        try {
+            ensureScreen()
+            if (!connect()) {
+                // A bind with no session is a failure like any other, so it backs off. A few in a row usually mean
+                // the token was refused, so fetch a fresh one rather than resend it until it's due (up to 13 days).
+                failures++
+                if (++connectFailures >= CONNECT_FAILURES_BEFORE_NEW_TOKEN) {
+                    Log.w(TAG, "$connectFailures binds without a session: fetching a new lounge token")
+                    tokenRefreshAt = 0L; connectFailures = 0
+                }
+                return backoff()
+            }
+            failures = 0; connectFailures = 0
+            subscribeStream()
+        } catch (e: LoungeHttpException) {
+            failures++
+            Log.w(TAG, "lounge ${e.code} from ${e.path}: ${e.message}")
+            // The screen itself was refused (no/stale secret, revoked id, dead token): make a new one.
+            // A 4xx on the subscribe stream is only a stale SID; the next connect() replaces it.
+            if (e.code in 400..404 && e.path != SUBSCRIBE) dropScreen("HTTP ${e.code} on ${e.path}")
+        } catch (e: Exception) {
+            failures++
+            Log.w(TAG, "lounge loop error, retrying: $e")
+        }
+        return backoff()
+    }
+
+    /** Back off when it keeps failing, so a dead network doesn't spin (and flood logcat). */
+    private fun backoff(): Long = if (failures <= 1) 2000L else minOf(60_000L, 2000L shl minOf(failures - 1, 5))
+
     private fun connect(): Boolean {
+        // Only this bind's answer counts: a session left from before a drop must not make a refused bind look good.
+        sid = null; gsession = null
         val body = formEncode(
             mapOf(
                 "app" to "web",
@@ -178,14 +196,14 @@ class LoungeClient(
                 "loungeIdToken" to (loungeToken ?: return false),
             )
         )
-        val text = post("$API_BASE/bc/bind?RID=1&VER=8&CVER=1&auth_failure_option=send_error${secretParams()}", body)
+        val text = post("$apiBase/bc/bind?RID=1&VER=8&CVER=1&auth_failure_option=send_error${secretParams()}", body)
         synchronized(sendLock) { rid = 1; commandOffset = 1 }
         processChunks(text)
         return sid != null && gsession != null
     }
 
     private fun subscribeStream() {
-        val url = URL("$API_BASE/bc/bind?${commonParams()}&RID=rpc&CI=0&TYPE=xmlhttp")
+        val url = URL("$apiBase/bc/bind?${commonParams()}&RID=rpc&CI=0&TYPE=xmlhttp")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -287,7 +305,7 @@ class LoungeClient(
             put("req0__sc", command)
             fields.forEach { (k, v) -> put("req0_$k", v) }
         }
-        runCatching { post("$API_BASE/bc/bind?${commonParams()}&RID=$rid", body) }
+        runCatching { post("$apiBase/bc/bind?${commonParams()}&RID=$rid", body) }
             .onSuccess { Log.d(TAG, "sent $command $fields") }
             .onFailure { Log.w(TAG, "send $command failed: ${it.message}") }
     }
@@ -308,7 +326,7 @@ class LoungeClient(
     ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" } + secretParams()
 
     private fun fetchLoungeToken(screenId: String): JSONObject {
-        val text = post("$API_BASE/pairing/get_lounge_token_batch", mapOf("screen_ids" to screenId))
+        val text = post("$apiBase/pairing/get_lounge_token_batch", mapOf("screen_ids" to screenId))
         return JSONObject(text).getJSONArray("screens").getJSONObject(0)
     }
 
@@ -352,6 +370,7 @@ class LoungeClient(
         private const val API_BASE = "https://www.youtube.com/api/lounge"
         private const val SUBSCRIBE = "bc/bind subscribe"
         private const val DEFAULT_TOKEN_REFRESH_MS = 13L * 24 * 3600 * 1000
+        internal const val CONNECT_FAILURES_BEFORE_NEW_TOKEN = 3
     }
 }
 
